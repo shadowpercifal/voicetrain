@@ -7,11 +7,13 @@
 #   docker compose up -d --build
 
 # ---- server -----------------------------------------------------------
-FROM golang:1.27.3-bookworm AS build
+# Keep this image at or above the `go` directive in go.mod. GOTOOLCHAIN=auto
+# lets the builder fetch a newer toolchain if go.mod moves ahead of it.
+FROM golang:1.27.4-bookworm AS build
 
 WORKDIR /src
 ENV CGO_ENABLED=0 \
-    GOTOOLCHAIN=local
+    GOTOOLCHAIN=auto
 
 # Cache the module graph before copying the rest of the tree.
 COPY go.mod go.sum ./
