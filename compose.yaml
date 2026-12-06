@@ -1,0 +1,80 @@
+name: voicetrain
+
+services:
+  voicetrain:
+    build:
+      context: .
+      args:
+        VERSION: ${VOICETRAIN_VERSION:-dev}
+        GIT_COMMIT: ${VOICETRAIN_GIT_COMMIT:-unknown}
+        BUILD_TIME: ${VOICETRAIN_BUILD_TIME:-unknown}
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    image: voicetrain:local
+    restart: unless-stopped
+    init: true
+
+    # No host port: the reverse proxy reaches the app at
+    # http://voicetrain:8100 over the shared network. With proxy auth
+    # enabled the app refuses direct host/browser access anyway.
+    networks:
+      - voicetrain-internal
+
+    volumes:
+      - voicetrain-data:/data
+      # Bind mount instead of the named volume (make it writable by
+      # APP_UID/APP_GID, e.g. `sudo chown -R 1000:1000 ./data`):
+      # - ./data:/data
+      #
+      # Backup target: mount the NAS here and set VOICETRAIN_BACKUP_DIR.
+      # - /mnt/nas/voicetrain:/backup
+
+    environment:
+      # IANA zone for log timestamps and the heatmap's default range.
+      TZ: ${TZ:-Etc/UTC}
+      # Praat processes at once, and takes per process. Each worker loads
+      # Praat + numpy, so 2 is a sane container default.
+      VOICETRAIN_ANALYSIS_WORKERS: ${VOICETRAIN_ANALYSIS_WORKERS:-2}
+      VOICETRAIN_ANALYSIS_BATCH: ${VOICETRAIN_ANALYSIS_BATCH:-8}
+
+      # Reverse-proxy auth (see README): trust only the shared network's
+      # subnet, accept only requests carrying the login header the proxy
+      # sends, and accept only this browser origin.
+      VOICETRAIN_TRUSTED_PROXIES: "${VOICETRAIN_TRUSTED_PROXIES:-172.28.0.0/24}"
+      VOICETRAIN_OPERATORS: "${VOICETRAIN_OPERATORS:?set VOICETRAIN_OPERATORS in .env (the Tailscale-User-Login value your proxy sends)}"
+      VOICETRAIN_SITE_ORIGIN: "${VOICETRAIN_SITE_ORIGIN:?set VOICETRAIN_SITE_ORIGIN in .env (e.g. https://voice.example.com)}"
+
+      # Backups (off while VOICETRAIN_BACKUP_DIR is empty; mount the
+      # target above before setting it in .env).
+      VOICETRAIN_BACKUP_DIR: "${VOICETRAIN_BACKUP_DIR:-}"
+      VOICETRAIN_BACKUP_REQUIRE_MARKER: "${VOICETRAIN_BACKUP_REQUIRE_MARKER:-false}"
+
+    # Everything writable is under the /data volume (the app's TMPDIR and
+    # HOME point there too), so the image filesystem can stay read-only.
+    read_only: true
+    # Belt and braces for anything that ignores TMPDIR.
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+    # The server drains in-flight analysis before exiting; a batch cut off
+    # by SIGKILL is re-analyzed at the next start, not marked failed.
+    stop_grace_period: 30s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  voicetrain-data:
+
+networks:
+  # Created once by hand (README) and shared with the reverse proxy.
+  # Keep it external so `docker compose down` doesn't detach the proxy.
+  voicetrain-internal:
+    external: true

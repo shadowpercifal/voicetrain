@@ -34,6 +34,58 @@ Python base (`just image-base`), the analyzer runs in-process
 (`--analysis-command`), and `--trusted-proxies`/`--operators`/`--site-origin`
 make it believe only that proxy.
 
+### Docker Compose (Linux)
+
+`Dockerfile` and `compose.yaml` build one container that serves the app
+and runs the Praat analyzer in-process (`--analysis-command`), so there
+is no sidecar and no Docker socket.
+
+The container publishes no host port and joins the external
+`voicetrain-internal` network:
+
+```bash
+# once: create the shared network (pick another subnet if this collides)
+docker network create \
+  --driver bridge --internal \
+  --subnet 172.28.0.0/24 \
+  voicetrain-internal
+
+cp .env.example .env     # set the origin and operator, then:
+docker compose up -d --build
+```
+
+Attach the reverse proxy container to `voicetrain-internal`; it reaches
+the app at `http://voicetrain:8100` (Docker DNS resolves the compose
+service). The app runs in reverse-proxy auth mode: it trusts only the
+network's subnet, accepts only requests whose `Tailscale-User-Login`
+header equals `VOICETRAIN_OPERATORS`, and accepts only the
+`VOICETRAIN_SITE_ORIGIN` browser origin. The proxy must terminate TLS
+with a real certificate for that origin (the app requires `https`, and
+browsers need a secure context for the microphone) and must overwrite
+the login header rather than pass a client-supplied one.
+
+Data (SQLite + WAVs) lives in the `voicetrain-data` volume at `/data`.
+The container runs as UID/GID 1000, keeps its root filesystem read-only
+(`/data` is the only writable path), drops all capabilities, and
+health-checks `/healthz` (which stays unauthenticated).
+
+The UI is served from the committed `ui/dist`; after changing `ui/src`,
+run `cd ui && pnpm install && pnpm build` before rebuilding the image.
+
+Backups: mount the NAS into the container and set
+`VOICETRAIN_BACKUP_DIR` (see `.env.example`). `--backup-share` is
+macOS-only; on Linux mount the share with the OS and bind-mount it.
+
+If the subnet collides with an existing network, create
+`voicetrain-internal` on another range and update
+`VOICETRAIN_TRUSTED_PROXIES`. If the proxy container is recreated (not
+just restarted), re-attach it, or add `voicetrain-internal` as an
+external network to the proxy's compose file.
+
+For laptop-only use without a proxy, drop the service's `networks`
+entry and the three `VOICETRAIN_*` proxy variables, and add back
+`ports: ["127.0.0.1:8100:8100"]`.
+
 ## Configuration
 
 | Flag | Env var | Default |
