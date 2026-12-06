@@ -2,6 +2,9 @@
 node_modules/
 bin/
 
+# Local compose settings (see .env.example)
+.env
+
 # Analysis sidecar
 analysis/.venv/
 analysis/__pycache__/

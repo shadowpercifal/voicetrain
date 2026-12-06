@@ -1,0 +1,14 @@
+# Build context hygiene. Keep ui/dist (it is committed and embedded).
+.git
+.gitignore
+.github
+bin
+ui/node_modules
+analysis/.venv
+analysis/__pycache__
+**/__pycache__
+**/*.pyc
+.offline-check
+.env
+data/
+*.log
